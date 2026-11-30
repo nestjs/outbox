@@ -86,6 +86,8 @@ export class OutboxRetention {
 
 The inbox record is what recognizes a redelivery, so keep it longer than a message can take to come back: the whole retry schedule, your broker's redelivery window for remote consumers, and, above all, the longest a dead letter may wait before someone requeues it, since a requeued message keeps its id. Purging dead letters after 14 days bounds that wait, and 30 days of inbox covers it. Without `@nestjs/schedule`, a `setInterval()` started in `onModuleInit()` and cleared in `onModuleDestroy()` does the same.
 
+`@nestjs/outbox` is one of Nest's first-party packages. [Batteries included](https://docs.nestjs.com/faq/batteries-included) lists the others, from authentication and queues to webhooks, workflows, mail and translations.
+
 ## Support
 
 Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
