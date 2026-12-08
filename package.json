@@ -70,7 +70,7 @@
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-angular": "21.3.0",
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.3",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/drizzle": "0.0.2",
