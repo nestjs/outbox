@@ -33,6 +33,13 @@ import { LOCAL_TRANSPORT } from '../outbox.constants.js';
 type Outcome = 'published' | 'retried' | 'dead-lettered' | 'lost';
 
 /**
+ * The longest delay `setTimeout` supports: 2^31 - 1 ms, about 24.8 days. Node runs a longer one after 1 ms instead
+ * (with a `TimeoutOverflowWarning`), so a `pollInterval` of '30d' would poll every millisecond, and a
+ * `publishTimeout` of '25d' would fail every publish at once.
+ */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
+/**
  * Claims due messages with a lease, publishes them, and records the outcome.
  *
  * - One poll loop per process; `notify()` runs it right away (after a commit). The loop
@@ -207,7 +214,7 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
     }
 
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.inRelayContext(() => this.poll()), delay);
+    this.timer = setTimeout(() => this.inRelayContext(() => this.poll()), Math.min(delay, MAX_TIMER_DELAY));
   }
 
   private poll() {
@@ -522,7 +529,7 @@ async function publishWithin(transport: OutboxTransport, message: OutboxMessage,
     await Promise.race([
       Promise.resolve().then(() => transport.publish(message, { signal: controller.signal })),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(abortOnTimeout, ms, controller, reject, ms);
+        timer = setTimeout(abortOnTimeout, Math.min(ms, MAX_TIMER_DELAY), controller, reject, ms);
       }),
     ]);
   } finally {

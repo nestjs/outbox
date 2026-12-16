@@ -27,7 +27,7 @@ export interface OutboxRetryOptions {
 export interface OutboxRelayOptions {
   /** Run the relay in this process. Default true. Turn off in API-only instances or consumer-only apps. */
   enabled?: boolean;
-  /** Wait between polls when idle. Default 1s. */
+  /** Wait between polls when idle. Default 1s. Capped at about 24.8 days, the longest timer Node supports. */
   pollInterval?: Duration;
   /**
    * Messages claimed per poll. Default 100. Claims take turns, and a claim's time counts against its lease: on the
@@ -40,7 +40,8 @@ export interface OutboxRelayOptions {
   /** Key groups published in parallel within a batch. Default 10. */
   concurrency?: number;
   /**
-   * A publish that takes longer counts as a failed attempt. Default `lease / 3`.
+   * A publish that takes longer counts as a failed attempt. Default `lease / 3`. Capped at about 24.8 days, the
+   * longest timer Node supports.
    * The relay never starts a publish with less than this much lease left.
    */
   publishTimeout?: Duration;

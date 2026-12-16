@@ -153,6 +153,23 @@ describe('OutboxRelay (one instance, in memory)', () => {
       expect(claims).toEqual([1, 1]);
     });
 
+    it('waits a pollInterval longer than the longest timer delay instead of polling in a loop', async () => {
+      // Node runs a timer over 2^31 - 1 ms (about 24.8 days) after 1 ms instead: a relay that
+      // only publishes on notify() polled the store every millisecond.
+      const claims = countClaims();
+      const relay = build({ sink: { publish: () => undefined } }, { relay: { pollInterval: '30d' } });
+
+      relay.start();
+      await settle();
+      expect(claims).toEqual([0]);
+
+      await settle(60_000);
+      expect(claims).toEqual([0]);
+
+      await settle(2 ** 31 - 1);
+      expect(claims).toEqual([0, 0]);
+    });
+
     it('starts once, ignores notify() while stopped, and starts again after stop()', async () => {
       add(message('a'));
       const claims = countClaims();
@@ -388,6 +405,21 @@ describe('OutboxRelay (one instance, in memory)', () => {
       const error = (events[0] as { error: unknown }).error;
       expect(error).toBeInstanceOf(OutboxPublishTimeoutError);
       expect(error).toMatchObject({ timeoutMs: 1_000 });
+    });
+
+    it('gives a publish a publishTimeout longer than the longest timer delay', async () => {
+      // Over 2^31 - 1 ms, the timeout fired after 1 ms: every publish failed at once.
+      add(message('slow'));
+      const relay = build(
+        { sink: { publish: () => new Promise<void>((resolve) => setTimeout(resolve, 1_000)) } },
+        { relay: { lease: '90d', publishTimeout: '25d' } },
+      );
+
+      const run = relay.runOnce();
+      await settle(1_000);
+
+      expect(await run).toMatchObject({ published: 1, retried: 0 });
+      expect(events.map((e) => e.type)).toEqual(['published']);
     });
   });
 
