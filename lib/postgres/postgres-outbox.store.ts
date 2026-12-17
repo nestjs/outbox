@@ -31,6 +31,11 @@ import { postgresOutboxSchema } from './migrations/index.js';
 /** A statement that waited for a lock sees what the lock's holder committed. */
 const READ_COMMITTED: SqlTransactionOptions = { isolationLevel: 'read committed' };
 
+/** `column IN` the ids, in one parameter: a statement takes at most 65,535, and a requeue or purge has no limit. */
+function idIn(p: SqlParams, column: string, ids: readonly string[]): string {
+  return `${column} IN (SELECT jsonb_array_elements_text(${p.json(ids)}))`;
+}
+
 /**
  * The first-party `OutboxStore` and `OutboxInboxStore` on PostgreSQL, through the client the application already has
  * (`fromPg()`, `fromDrizzle()`, `fromTypeOrm()`, `fromPrisma()`, `fromKysely()`). It keeps the messages, the dead
@@ -269,7 +274,7 @@ RETURNING id`,
     const p = new SqlParams();
     const released = await this.executor.query<Row>(
       `UPDATE ${this.t.messages} SET lease_owner = NULL, lease_until = NULL
-WHERE lease_owner = ${p.text(owner)} AND ${p.in('id', [...ids])}
+WHERE lease_owner = ${p.text(owner)} AND ${idIn(p, 'id', ids)}
 RETURNING id`,
       p.values,
     );
@@ -494,7 +499,7 @@ FROM (SELECT DISTINCT hashtext(value) AS lock_id FROM jsonb_array_elements_text(
   /** The dead letters (as `d`) a filter's conditions match. */
   private deadLetterWhere(p: SqlParams, conditions: DeadLetterConditions): string {
     const where = [
-      ...(conditions.ids !== undefined ? [p.in('d.id', [...conditions.ids])] : []),
+      ...(conditions.ids !== undefined ? [idIn(p, 'd.id', conditions.ids)] : []),
       ...(conditions.topic !== undefined ? [`d.topic = ${p.text(conditions.topic)}`] : []),
       ...(conditions.key !== undefined ? [`d.key = ${p.text(conditions.key)}`] : []),
       ...(conditions.failedBefore !== undefined ? [`d.failed_at < ${p.bigint(conditions.failedBefore)}`] : []),

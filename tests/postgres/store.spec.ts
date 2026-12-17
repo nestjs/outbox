@@ -82,6 +82,20 @@ describe.each(targets)('PostgresOutboxStore through $name', ({ open, skip }) => 
     expect((await claimAll()).map((m) => m.topic)).toEqual(batch.map((m) => m.topic));
   });
 
+  it("requeues, purges and releases by more ids than PostgreSQL's 65,535 parameters", async () => {
+    const [a, b] = [message('a'), message('b')];
+    const others = Array.from({ length: 70_000 }, (_, i) => `missing-${i}`);
+    await client.transaction((tx) => store.add(tx, [a, b]));
+    await claimAll('r1');
+
+    expect(await store.release([...others, b.id], 'r1')).toBe(1);
+    await store.deadLetter(a.id, 'r1', { attempts: 1, reason: 'rejected', failedAt: 20, error: { attempt: 1, at: 20, error: 'boom' } });
+    expect(await store.requeueDeadLetters({ ids: [...others, a.id] }, 5)).toBe(1);
+    await claimAll('r2');
+    await store.deadLetter(a.id, 'r2', { attempts: 1, reason: 'rejected', failedAt: 40, error: { attempt: 1, at: 40, error: 'boom' } });
+    expect(await store.purgeDeadLetters({ ids: [...others, a.id] })).toBe(1);
+  });
+
   it('takes a lock per key, in one statement, and none for messages without a key', async () => {
     await client.transaction((tx) => store.add(tx, [message('a'), message('b')]));
     expect(recorder.statements.filter((text) => text.includes('pg_advisory_xact_lock'))).toEqual([]);
