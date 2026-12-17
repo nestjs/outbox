@@ -114,6 +114,11 @@ function helpers<Tx>(h: OutboxStoreHarness<Tx>): Harness<Tx> {
   return {
     ...h,
     store: h.store,
+    // Read from the harness itself, so one written as a class keeps its getter and `close()`
+    get notATransaction() {
+      return h.notATransaction;
+    },
+    close: async () => await h.close?.(),
     transaction: (work) => h.transaction(work),
     add: (...messages) => h.transaction(async (tx) => void (await h.store.add(tx, messages))),
     claimed,

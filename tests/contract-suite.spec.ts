@@ -101,6 +101,33 @@ describe('the store contract suites', () => {
       await refusal.run();
       expect(add).not.toHaveBeenCalled();
     });
+
+    it("runs the refusal case and closes a harness that is a class's instance", async () => {
+      const closed: string[] = [];
+      class Harness implements OutboxStoreHarness {
+        readonly store = new InMemoryOutboxStore();
+        // Private fields, which a method run on another object than the instance can't read
+        readonly #handle = null;
+        readonly #closed = closed;
+        transaction<T>(work: (tx: unknown) => Promise<T>) {
+          return this.store.transaction(work);
+        }
+        get notATransaction() {
+          return this.#handle;
+        }
+        async close() {
+          this.#closed.push('close');
+        }
+      }
+
+      for (const contract of [outboxStoreContract, outboxInboxStoreContract]) {
+        const harness = new Harness();
+        const refuse = vi.spyOn(harness.store, contract === outboxStoreContract ? 'add' : 'recordInbox');
+        await contract(() => harness).find((c) => c.name === 'refuses a handle that is not a transaction')!.run();
+        expect(refuse.mock.calls[0]?.[0]).toBeNull();
+      }
+      expect(closed).toEqual(['close', 'close']);
+    });
   });
 
   describe('catches a store that breaks the contract', () => {
