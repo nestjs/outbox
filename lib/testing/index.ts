@@ -111,15 +111,19 @@ function helpers<Tx>(h: OutboxStoreHarness<Tx>): Harness<Tx> {
   const claimed = async (owner: string, now = 10, limit = 100, leaseMs = 1_000) =>
     await h.store.claim({ owner, now, leaseMs, limit });
 
-  // On top of the harness rather than a copy, so one of a class keeps its `close()` and `notATransaction` getter.
-  return Object.assign(Object.create(h) as OutboxStoreHarness<Tx>, {
+  return {
+    ...h,
     store: h.store,
-    transaction: <T>(work: (tx: Tx) => Promise<T>) => h.transaction(work),
-    add: (...messages: OutboxMessage[]) => h.transaction(async (tx) => void (await h.store.add(tx, messages))),
+    // Read from the harness itself, so one written as a class keeps its getter and `close()`
+    get notATransaction() {
+      return h.notATransaction;
+    },
+    close: async () => await h.close?.(),
+    transaction: (work) => h.transaction(work),
+    add: (...messages) => h.transaction(async (tx) => void (await h.store.add(tx, messages))),
     claimed,
-    claim: async (owner: string, now?: number, limit?: number, leaseMs?: number) =>
-      (await claimed(owner, now, limit, leaseMs)).map((m) => m.topic),
-  });
+    claim: async (owner, now, limit, leaseMs) => (await claimed(owner, now, limit, leaseMs)).map((m) => m.topic),
+  };
 }
 
 function message(topic: string, key: string | null = null, availableAt = 0): OutboxMessage {

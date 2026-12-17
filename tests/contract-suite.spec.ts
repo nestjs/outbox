@@ -106,14 +106,17 @@ describe('the store contract suites', () => {
       const closed: string[] = [];
       class Harness implements OutboxStoreHarness {
         readonly store = new InMemoryOutboxStore();
+        // Private fields, which a method run on another object than the instance can't read
+        readonly #handle = null;
+        readonly #closed = closed;
         transaction<T>(work: (tx: unknown) => Promise<T>) {
           return this.store.transaction(work);
         }
         get notATransaction() {
-          return null;
+          return this.#handle;
         }
         async close() {
-          closed.push('close');
+          this.#closed.push('close');
         }
       }
 
