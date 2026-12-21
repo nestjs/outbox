@@ -1,9 +1,12 @@
 /**
  * MySqlOutboxStore's tests: the database clients an application may hand it (mysql2, Drizzle on mysql2, TypeORM, Prisma
- * with its MariaDB adapter, Kysely), each with the ORM's own way of running a transaction, and a database per test file
- * on the MySQL of `SQL_TEST_MYSQL_URL` (else those tests are skipped with the reason), through tests/support/mysql.ts,
- * which names (`obx_...`) and sweeps them. Every pool has at most 3 connections: the server is shared.
+ * with its MariaDB adapter, Kysely, MikroORM), each with the ORM's own way of running a transaction, and a database per
+ * test file on the MySQL of `SQL_TEST_MYSQL_URL` (else those tests are skipped with the reason), through
+ * tests/support/mysql.ts, which names (`obx_...`) and sweeps them. Every pool has at most 3 connections: the server is
+ * shared.
  */
+import { EntityManager as MikroOrmEntityManager, EntitySchema } from '@mikro-orm/core';
+import { MikroORM } from '@mikro-orm/mysql';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { mysqlTable, varchar } from 'drizzle-orm/mysql-core';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -12,7 +15,7 @@ import mysqlCallbacks from 'mysql2';
 import mysql from 'mysql2/promise';
 import { Column, DataSource, Entity, PrimaryColumn } from 'typeorm';
 import type { OutboxMessage } from '../../lib/index.js';
-import { fromDrizzle, fromKysely, fromMysql2, fromPrisma, fromTypeOrm, MySqlOutboxStore, type SqlExecutor } from '../../lib/mysql/index.js';
+import { fromDrizzle, fromKysely, fromMikroOrm, fromMysql2, fromPrisma, fromTypeOrm, MySqlOutboxStore, type SqlExecutor } from '../../lib/mysql/index.js';
 import { outboxInboxStoreContract, outboxStoreContract, type OutboxStoreHarness } from '../../lib/testing/index.js';
 import { uuidv7 } from '../../lib/utils/uuid.util.js';
 import { PrismaClient } from '../fixtures/prisma-mysql/generated/client.js';
@@ -58,6 +61,12 @@ class OrderEntity {
 interface KyselyDatabase {
   orders: { id: string; status: string };
 }
+
+const MikroOrmOrder = new EntitySchema<{ id: string; status: string }>({
+  name: 'Order',
+  tableName: 'orders',
+  properties: { id: { type: 'string', primary: true, length: 191 }, status: { type: 'string', length: 32 } },
+});
 
 export const mysql2Client: ClientFactory = {
   name: 'fromMysql2 (mysql2 pool)',
@@ -169,8 +178,25 @@ export const kyselyClient: ClientFactory = {
   },
 };
 
+export const mikroOrmClient: ClientFactory = {
+  name: 'fromMikroOrm',
+  async open(url) {
+    const orm = await MikroORM.init({ clientUrl: url, entities: [MikroOrmOrder], pool: { max: POOL_SIZE } });
+    return {
+      name: this.name,
+      executor: fromMikroOrm(orm),
+      root: orm.em,
+      transaction: (work, isolation) => orm.em.transactional(work, isolation ? { isolationLevel: isolation as never } : undefined),
+      insertOrder: async (tx, id) => {
+        await (tx as MikroOrmEntityManager).insert(MikroOrmOrder, { id, status: 'placed' });
+      },
+      close: () => orm.close(),
+    };
+  },
+};
+
 /** Every client on MySQL. */
-export const clients = [mysql2Client, drizzleClient, typeOrmClient, prismaClient, kyselyClient];
+export const clients = [mysql2Client, drizzleClient, typeOrmClient, prismaClient, kyselyClient, mikroOrmClient];
 
 /**
  * The MariaDB connector's settings for `url`. `allowPublicKeyRetrieval`: MySQL's `caching_sha2_password` over a

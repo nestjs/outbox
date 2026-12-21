@@ -1,10 +1,12 @@
 /**
  * PostgresOutboxStore's tests: the database clients an application may hand it (node-postgres, Drizzle on node-postgres
- * and on PGlite, TypeORM, Prisma, Kysely), each with the ORM's own way of running a transaction, and a database per test
- * file on PostgreSQL (`SQL_TEST_PG_URL`, else a throwaway cluster, else those tests are skipped with the reason),
- * through tests/support/postgres.ts, which names (`obx_...`) and sweeps them.
+ * and on PGlite, TypeORM, Prisma, Kysely, MikroORM), each with the ORM's own way of running a transaction, and a
+ * database per test file on PostgreSQL (`SQL_TEST_PG_URL`, else a throwaway cluster, else those tests are skipped with
+ * the reason), through tests/support/postgres.ts, which names (`obx_...`) and sweeps them.
  */
 import { PGlite } from '@electric-sql/pglite';
+import { EntityManager as MikroOrmEntityManager, EntitySchema } from '@mikro-orm/core';
+import { MikroORM } from '@mikro-orm/postgresql';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
@@ -13,7 +15,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { Column, DataSource, Entity, PrimaryColumn } from 'typeorm';
 import type { OutboxMessage } from '../../lib/index.js';
-import { fromDrizzle, fromKysely, fromPg, fromPrisma, fromTypeOrm, PostgresOutboxStore, type SqlExecutor } from '../../lib/postgres/index.js';
+import { fromDrizzle, fromKysely, fromMikroOrm, fromPg, fromPrisma, fromTypeOrm, PostgresOutboxStore, type SqlExecutor } from '../../lib/postgres/index.js';
 import { outboxInboxStoreContract, outboxStoreContract, type OutboxStoreHarness } from '../../lib/testing/index.js';
 import { uuidv7 } from '../../lib/utils/uuid.util.js';
 import { PrismaClient } from '../fixtures/prisma/generated/client.js';
@@ -79,6 +81,18 @@ class OrderEntity {
 interface KyselyDatabase {
   orders: { id: string; user_id: string; items: string; total: number; status: string };
 }
+
+const MikroOrmOrder = new EntitySchema<{ id: string; userId: string; items: unknown; total: number; status: string }>({
+  name: 'Order',
+  tableName: 'orders',
+  properties: {
+    id: { type: 'uuid', primary: true },
+    userId: { type: 'text', fieldName: 'user_id' },
+    items: { type: 'json' },
+    total: { type: 'integer' },
+    status: { type: 'text' },
+  },
+});
 
 export const pgClient: ClientFactory = {
   name: 'fromPg (node-postgres Pool)',
@@ -197,8 +211,25 @@ export const kyselyClient: ClientFactory = {
   },
 };
 
+export const mikroOrmClient: ClientFactory = {
+  name: 'fromMikroOrm',
+  async open(url) {
+    const orm = await MikroORM.init({ clientUrl: url, entities: [MikroOrmOrder], pool: { max: 10 } });
+    return {
+      name: this.name,
+      executor: fromMikroOrm(orm),
+      root: orm.em,
+      transaction: (work, isolation) => orm.em.transactional(work, isolation ? { isolationLevel: isolation as never } : undefined),
+      insertOrder: async (tx, id) => {
+        await (tx as MikroOrmEntityManager).insert(MikroOrmOrder, { id, ...ORDER });
+      },
+      close: () => orm.close(),
+    };
+  },
+};
+
 /** Every client on PostgreSQL. */
-export const clients = [pgClient, drizzleClient, typeOrmClient, prismaClient, kyselyClient];
+export const clients = [pgClient, drizzleClient, typeOrmClient, prismaClient, kyselyClient, mikroOrmClient];
 
 /** Drizzle on PGlite: PostgreSQL in-process, one connection, so every transaction waits for the one before it. */
 export async function openPglite(): Promise<Client & { pglite: PGlite }> {

@@ -10,9 +10,10 @@ import type { SqlExecutor } from '@nestjs/store-kit/postgres';
 export interface PostgresOutboxStoreOptions {
   /**
    * How the store reaches the database: `fromPg(pool)`, `fromDrizzle(db)`, `fromTypeOrm(dataSource)`,
-   * `fromPrisma(prisma)` or `fromKysely(db)`. The store's own statements and transactions (claims, dead-letter moves)
-   * run on it, and `add()` and `recordInbox()` take that client's transaction object: Drizzle's `tx`, a TypeORM
-   * `EntityManager`, a Prisma transaction client, a Kysely `Transaction`, a node-postgres client after `BEGIN`.
+   * `fromPrisma(prisma)`, `fromKysely(db)` or `fromMikroOrm(orm)`. The store's own statements and transactions (claims,
+   * dead-letter moves) run on it, and `add()` and `recordInbox()` take that client's transaction object: Drizzle's
+   * `tx`, a TypeORM `EntityManager`, a Prisma transaction client, a Kysely `Transaction`, the MikroORM `EntityManager`
+   * that `em.transactional()` hands its callback, a node-postgres client after `BEGIN`.
    */
   executor: SqlExecutor<'postgres'>;
   /**

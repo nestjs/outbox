@@ -290,7 +290,7 @@ describe('options', () => {
     // A MySQL executor is a compile error first (the options take SqlExecutor<'postgres'>), then a TypeError.
     // @ts-expect-error
     expect(() => new PostgresOutboxStore({ executor: mysql as AnySqlExecutor<'mysql'> })).toThrow(
-      "PostgresOutboxStore runs on PostgreSQL, and `executor` is a MySQL executor: import the executor from '@nestjs/outbox/postgres' (fromPg, fromDrizzle, fromTypeOrm, fromPrisma or fromKysely).",
+      "PostgresOutboxStore runs on PostgreSQL, and `executor` is a MySQL executor: import the executor from '@nestjs/outbox/postgres' (fromPg, fromDrizzle, fromTypeOrm, fromPrisma, fromKysely or fromMikroOrm).",
     );
     // The executors @nestjs/outbox/mysql exports (nothing connects: a pool opens its connections at the first statement).
     const mysqlPool = createMysqlPool({ host: '127.0.0.1', port: 1, connectionLimit: 1 });
