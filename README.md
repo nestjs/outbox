@@ -37,7 +37,7 @@ $ npm i --save @nestjs/outbox
 
 ## PostgreSQL store
 
-`@nestjs/outbox/postgres` ships `PostgresOutboxStore`, which keeps the messages, the dead letters and the consumers' inbox in a schema of its own (`nest_outbox`) and writes through the client your application already uses: `fromPg(pool)`, `fromDrizzle(db)`, `fromTypeOrm(dataSource)`, `fromPrisma(prisma)` or `fromKysely(db)`. Register it with a factory provider:
+`@nestjs/outbox/postgres` ships `PostgresOutboxStore`, which keeps the messages, the dead letters and the consumers' inbox in a schema of its own (`nest_outbox`) and writes through the client your application already uses: `fromPg(pool)`, `fromDrizzle(db)`, `fromTypeOrm(dataSource)`, `fromPrisma(prisma)`, `fromKysely(db)` or `fromMikroOrm(orm)` (MikroORM v7). Register it with a factory provider:
 
 ```ts
 import { OutboxStorage } from '@nestjs/outbox';
@@ -56,11 +56,31 @@ import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 export class AppModule {}
 ```
 
-`outbox.add(tx, message)` then takes your ORM's own transaction object (Drizzle's `tx`, a TypeORM `EntityManager`, a Prisma transaction client, a Kysely `Transaction`, a `pg` client after `BEGIN`). The store applies its migrations at startup, except when `NODE_ENV` is `production`; there, apply them on deploy with `npx @nestjs/outbox migrate --url <database url>` (`status` checks, `sql` prints them for your own migration tool).
+`outbox.add(tx, message)` then takes your ORM's own transaction object (Drizzle's `tx`, a TypeORM `EntityManager`, a Prisma transaction client, a Kysely `Transaction`, the MikroORM `EntityManager` that `em.transactional()` hands its callback, a `pg` client after `BEGIN`). The store applies its migrations at startup, except when `NODE_ENV` is `production`; there, apply them on deploy with `npx @nestjs/outbox migrate --url <database url>` (`status` checks, `sql` prints them for your own migration tool).
+
+With MikroORM, pass the `MikroORM` instance, and the `EntityManager` your `em.transactional()` callback receives as the transaction. The global `EntityManager` is refused there: it resolves MikroORM's context, so whether a message committed with your rows would depend on where `add()` is called. The store's own transactions never join yours.
+
+```ts
+import { MikroORM } from '@mikro-orm/postgresql';
+import { fromMikroOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
+
+// providers
+{
+  provide: PostgresOutboxStore,
+  inject: [MikroORM, OutboxStorage],
+  useFactory: (orm: MikroORM, storage: OutboxStorage) => new PostgresOutboxStore({ executor: fromMikroOrm(orm) }, storage),
+}
+
+// in a service
+await this.orm.em.transactional(async (em) => {
+  em.persist(order);
+  await this.outbox.add(em, { topic: 'orders.placed', key: order.id, payload: { orderId: order.id } });
+});
+```
 
 ## MySQL store
 
-`@nestjs/outbox/mysql` ships `MySqlOutboxStore` (MySQL 8.4 LTS and 9.x), registered the same way: import it and the executor from `@nestjs/outbox/mysql` instead (`fromMysql2(pool)`, `fromDrizzle(db)`, `fromTypeOrm(dataSource)`, `fromPrisma(prisma)` with `@prisma/adapter-mariadb`, or `fromKysely(db)`). Its tables live in your connection's database, named after the `schema` option (`nest_outbox_messages`, `nest_outbox_dead_letters`, `nest_outbox_inbox`); ids, topics, keys and consumer names are compared byte for byte and hold at most 255 characters. `npx @nestjs/outbox migrate --url mysql://...` applies its migrations, and `sql --dialect mysql` prints them (`MySqlOutboxStore.migrationStatements()` lists them one per string, for TypeORM's `queryRunner.query()`).
+`@nestjs/outbox/mysql` ships `MySqlOutboxStore` (MySQL 8.4 LTS and 9.x), registered the same way: import it and the executor from `@nestjs/outbox/mysql` instead (`fromMysql2(pool)`, `fromDrizzle(db)`, `fromTypeOrm(dataSource)`, `fromPrisma(prisma)` with `@prisma/adapter-mariadb`, `fromKysely(db)`, or `fromMikroOrm(orm)` with `@mikro-orm/mysql` or `@mikro-orm/mariadb`). Its tables live in your connection's database, named after the `schema` option (`nest_outbox_messages`, `nest_outbox_dead_letters`, `nest_outbox_inbox`); ids, topics, keys and consumer names are compared byte for byte and hold at most 255 characters. `npx @nestjs/outbox migrate --url mysql://...` applies its migrations, and `sql --dialect mysql` prints them (`MySqlOutboxStore.migrationStatements()` lists them one per string, for TypeORM's `queryRunner.query()`).
 
 `MySqlOutboxStore` also runs on MariaDB 11.4.7 and later, and 11.8.2 and later, where `utf8mb4_0900_bin` compares byte for byte as on MySQL; it refuses an earlier MariaDB at startup. `fromTypeOrm()` takes a DataSource of type `'mariadb'`, and the command line reaches it through a `mysql://` URL. On MariaDB 11.6.2 and later, whose `innodb_snapshot_isolation` is on by default, `add()` in a REPEATABLE READ transaction can fail with `1020` (ER_CHECKREAD) when it locks a key another transaction wrote since the transaction's snapshot: retry that transaction as you would one that fails with `1213`, or run it at READ COMMITTED. MariaDB nests JSON at most 32 levels deep, so a payload can nest at most 30 levels there; a deeper one fails `add()` with `4040`.
 
